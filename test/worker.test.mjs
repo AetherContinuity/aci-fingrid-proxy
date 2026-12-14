@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../worker.js";
+import worker, { Tahdistin, VALI_MS, MAX_ODOTUS_MS } from "../worker.js";
 
 const env = { FINGRID_KEY: "k" };
 let kutsut = 0, viimeisin = null, tila = 200;
@@ -43,5 +43,22 @@ test("Fingridin 429 välittyy Retry-After-otsakkeella", async () => {
 });
 test("health", async () => {
   const j = await (await worker.fetch(new Request("https://p/health"), env)).json();
-  assert.equal(j.version, "1.1"); assert.equal(j.rajoitin, false);
+  assert.equal(j.version, "1.2"); assert.equal(j.rajoitin, false);
+});
+
+test("Tahdistin: peräkkäiset vuorot ja täysi jono", async () => {
+  const t = new Tahdistin({});
+  const a = Date.now();
+  const r = await Promise.all([t.fetch(), t.fetch()]);
+  assert.deepEqual(r.map(x => x.status), [200, 200]);
+  assert.ok(Date.now() - a >= VALI_MS - 50);
+  t.seuraava = Date.now() + MAX_ODOTUS_MS + 5000;
+  const z = await t.fetch();
+  assert.equal(z.status, 429); assert.ok(Number(z.headers.get("retry-after")) > 20);
+});
+test("proxy palauttaa 429, kun tahdistin hylkää, eikä kutsu Fingridiä", async () => {
+  const n = kutsut;
+  const e = { ...env, TAHDISTIN: { idFromName: () => 1, get: () => ({ fetch: async () => new Response("", { status: 429, headers: { "Retry-After": "7" } }) }) } };
+  const r = await worker.fetch(req("?ds=124"), e);
+  assert.equal(r.status, 429); assert.equal(r.headers.get("retry-after"), "7"); assert.equal(kutsut, n);
 });

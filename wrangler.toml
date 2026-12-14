@@ -18,3 +18,12 @@ namespace_id = "2026121403"
   [ratelimits.simple]
   limit = 120
   period = 60
+
+# Avainkohtainen tahdistin (ACI-Geno tieto/PROXYKAYTANTO.md, sääntö 5)
+[[durable_objects.bindings]]
+name = "TAHDISTIN"
+class_name = "Tahdistin"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Tahdistin"]
