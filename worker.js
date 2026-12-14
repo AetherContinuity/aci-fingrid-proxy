@@ -6,6 +6,8 @@
  *
  * v1.1 (15.12.2026): ACI:n proxykäytäntö (ACI-Geno tieto/PROXYKAYTANTO.md):
  *   IP-raja (READ_LIMIT), selaimen Origin rajattu, ds kokonaisluku, size 1–2000, aikaikkuna ≤ 31 vrk, vain GET.
+ * v1.2: avainkohtainen tahdistin (sääntö 5): Durable Object Tahdistin päästää Fingridiin yhden kutsun
+ *   vähintään 2 s välein. Jos jonossa odotus ylittäisi 20 s, vastataan heti 429 + Retry-After.
  *
  * Käyttö:
  *   GET /api?ds=193
@@ -31,8 +33,8 @@ export default {
 
     // ── Health check ────────────────────────────────────────────────────────
     if (url.pathname === "/health") {
-      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.1",
-                    rajoitin: Boolean(env.READ_LIMIT), max_size: MAX_SIZE, max_window_days: 31 }, 200, cors);
+      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.2",
+                    rajoitin: Boolean(env.READ_LIMIT), tahdistin: Boolean(env.TAHDISTIN), max_size: MAX_SIZE, max_window_days: 31 }, 200, cors);
     }
 
     if (env.READ_LIMIT) {
@@ -62,6 +64,14 @@ export default {
     const fingridUrl =
       `https://data.fingrid.fi/api/datasets/${ds}/data` +
       `?startTime=${encodeURIComponent(start)}&endTime=${encodeURIComponent(end)}&pageSize=${size}`;
+
+    if (env.TAHDISTIN) {
+      const lupa = await env.TAHDISTIN.get(env.TAHDISTIN.idFromName("fingrid-key")).fetch("https://tahdistin/lupa");
+      if (lupa.status !== 200) {
+        const odota = lupa.headers.get("Retry-After") || "5";
+        return json({ error: "jono täynnä, yritä myöhemmin", retry_after_s: Number(odota) }, 429, { ...cors, "Retry-After": odota });
+      }
+    }
 
     let fingridRes;
     try {
@@ -126,4 +136,24 @@ function defaultEnd() {
 
 function defaultStart() {
   return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 19) + "Z";
+}
+
+// ── Tahdistin ───────────────────────────────────────────────────────────────
+// Yksi instanssi (idFromName "fingrid-key") kaikille tämän avaimen kutsuille.
+// Varaa seuraavan vapaan aikaikkunan muistissa: rinnakkaiset pyynnöt saavat peräkkäiset vuorot.
+export const VALI_MS = 2000;
+export const MAX_ODOTUS_MS = 20000;
+export class Tahdistin {
+  constructor(state) { this.state = state; this.seuraava = 0; }
+  async fetch() {
+    const nyt = Date.now();
+    const vuoro = Math.max(nyt, this.seuraava);
+    const odotus = vuoro - nyt;
+    if (odotus > MAX_ODOTUS_MS) {
+      return new Response("jono täynnä", { status: 429, headers: { "Retry-After": String(Math.ceil(odotus / 1000)) } });
+    }
+    this.seuraava = vuoro + VALI_MS;
+    if (odotus > 0) await new Promise(r => setTimeout(r, odotus));
+    return new Response("ok", { status: 200 });
+  }
 }
