@@ -2,33 +2,42 @@
  * ACI — Fingrid API Proxy
  * Cloudflare Worker
  *
- * Deploy osoitteeseen: https://fingrid-proxy.aethercontinuity.workers.dev
+ * Osoite: https://aci-fingrid-proxy.ruotsalainen-marko.workers.dev
+ *
+ * v1.1 (15.12.2026): ACI:n proxykäytäntö (ACI-Geno tieto/PROXYKAYTANTO.md):
+ *   IP-raja (READ_LIMIT), selaimen Origin rajattu, ds kokonaisluku, size 1–2000, aikaikkuna ≤ 31 vrk, vain GET.
  *
  * Käyttö:
  *   GET /api?ds=193
  *   GET /api?ds=193&start=2026-03-06T16:00:00Z&end=2026-03-06T19:00:00Z
  *
- * API-avain asetetaan Cloudflare-ympäristömuuttujaan FINGRID_KEY
- * (Workers → Settings → Variables → Add variable)
+ * API-avain on Cloudflare-salaisuus FINGRID_KEY (Settings → Variables and Secrets).
  * EI kirjoiteta suoraan koodiin.
  */
 
 export default {
   async fetch(request, env) {
 
+    const cors = corsHeaders(request, env);
+    if (cors === null) return json({ error: "origin not allowed" }, 403, {});
+
     // ── CORS preflight ──────────────────────────────────────────────────────
     if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: corsHeaders()
-      });
+      return new Response(null, { status: 204, headers: cors });
     }
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405, cors);
 
     const url = new URL(request.url);
 
     // ── Health check ────────────────────────────────────────────────────────
     if (url.pathname === "/health") {
-      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.0" });
+      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.1",
+                    rajoitin: Boolean(env.READ_LIMIT), max_size: MAX_SIZE, max_window_days: 31 }, 200, cors);
+    }
+
+    if (env.READ_LIMIT) {
+      const { success } = await env.READ_LIMIT.limit({ key: request.headers.get("cf-connecting-ip") || "tuntematon" });
+      if (!success) return json({ error: "liikaa pyyntöjä", retry_after_s: 60 }, 429, { ...cors, "Retry-After": "60" });
     }
 
     // ── Main proxy endpoint ─────────────────────────────────────────────────
@@ -38,12 +47,21 @@ export default {
     const size  = url.searchParams.get("size")  || "1";
 
     if (!ds) {
-      return json({ error: "Missing parameter: ds" }, 400);
+      return json({ error: "Missing parameter: ds" }, 400, cors);
     }
+    if (!/^[0-9]{1,5}$/.test(ds)) return json({ error: "ds must be a dataset id" }, 400, cors);
+    if (!/^[0-9]{1,5}$/.test(size) || Number(size) < 1 || Number(size) > MAX_SIZE) {
+      return json({ error: `size 1–${MAX_SIZE}` }, 400, cors);
+    }
+    const a = Date.parse(start), b = Date.parse(end);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) {
+      return json({ error: "start/end: ISO 8601, start < end" }, 400, cors);
+    }
+    if (b - a > MAX_WINDOW_MS) return json({ error: "aikaikkuna enintään 31 vrk" }, 400, cors);
 
     const fingridUrl =
       `https://data.fingrid.fi/api/datasets/${ds}/data` +
-      `?startTime=${start}&endTime=${end}&pageSize=${size}`;
+      `?startTime=${encodeURIComponent(start)}&endTime=${encodeURIComponent(end)}&pageSize=${size}`;
 
     let fingridRes;
     try {
@@ -55,13 +73,14 @@ export default {
         }
       });
     } catch (e) {
-      return json({ error: "Upstream fetch failed", detail: e.message }, 502);
+      return json({ error: "Upstream fetch failed", detail: e.message }, 502, cors);
     }
 
     if (!fingridRes.ok) {
+      const extra = fingridRes.status === 429 ? { "Retry-After": "2" } : {};
       return json(
         { error: `Fingrid returned ${fingridRes.status}` },
-        fingridRes.status
+        fingridRes.status, { ...cors, ...extra }
       );
     }
 
@@ -71,25 +90,33 @@ export default {
       headers: {
         "Content-Type": "application/json",
         "Cache-Control": "public, max-age=60",
-        ...corsHeaders()
+        ...cors
       }
     });
   }
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-function corsHeaders() {
-  return {
-    "Access-Control-Allow-Origin":  "*",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, x-api-key"
-  };
+const MAX_SIZE = 2000;
+const MAX_WINDOW_MS = 31 * 86400 * 1000;
+const ALLOWED_ORIGINS_DEFAULT = "https://aethercontinuity.org,https://www.aethercontinuity.org,https://aethercontinuity.github.io";
+
+// Palauttaa CORS-otsakkeet, tai null jos selaimen Origin ei ole sallittu.
+// Pyynnöt ilman Originia (työtila, Actions) sallitaan IP-rajan puitteissa.
+function corsHeaders(request, env) {
+  const h = { "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Vary": "Origin" };
+  const origin = request.headers.get("Origin");
+  if (!origin) return h;
+  const allowed = (env.ALLOWED_ORIGINS || ALLOWED_ORIGINS_DEFAULT).split(",").map(x => x.trim()).filter(Boolean);
+  if (!allowed.includes(origin)) return null;
+  h["Access-Control-Allow-Origin"] = origin;
+  return h;
 }
 
-function json(obj, status = 200) {
+function json(obj, status, headers) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { "Content-Type": "application/json", ...corsHeaders() }
+    headers: { "Content-Type": "application/json", ...headers }
   });
 }
 
