@@ -1,0 +1,8 @@
+# aci-fingrid-proxy — sama koodi kuin Cloudflaren hallintapaneelissa 15.12.2026 (muokattu viimeksi 6.3.2026).
+# Ensimmäinen commit ei muuta käytöstä. Avain FINGRID_KEY on Cloudflaressa salaisuutena, ei tässä tiedostossa.
+name = "aci-fingrid-proxy"
+main = "worker.js"
+compatibility_date = "2026-03-06"
+workers_dev = true
+# Varmistus: deploy ei poista hallintapaneelissa asetettuja muuttujia.
+keep_vars = true
