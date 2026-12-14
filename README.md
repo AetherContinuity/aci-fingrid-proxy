@@ -7,3 +7,5 @@ Fingrid Open Data -proxy (Cloudflare Worker). Osoite: `https://aci-fingrid-proxy
 - Käyttöohje ja ansat: ACI-Geno `tieto/PROXYOPAS.md`; yhteinen käytäntö: ACI-Geno `tieto/PROXYKAYTANTO.md`
 
 Lähdekoodi siirretty hallintapaneelista repoon 15.12.2026 sellaisenaan.
+
+Workers Builds kytketty 15.12.2026 (haara `main`, juuri `/`).
