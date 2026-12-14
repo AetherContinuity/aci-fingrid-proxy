@@ -7,7 +7,7 @@
  * v1.1 (15.12.2026): ACI:n proxykäytäntö (ACI-Geno tieto/PROXYKAYTANTO.md):
  *   IP-raja (READ_LIMIT), selaimen Origin rajattu, ds kokonaisluku, size 1–2000, aikaikkuna ≤ 31 vrk, vain GET.
  * v1.2: avainkohtainen tahdistin (sääntö 5): Durable Object Tahdistin päästää Fingridiin yhden kutsun
- *   vähintään 2 s välein. Jos jonossa odotus ylittäisi 20 s, vastataan heti 429 + Retry-After.
+ *   vähintään 6 s välein (Fingridin raja 10/min). Jos jonossa odotus ylittäisi 20 s, vastataan heti 429 + Retry-After.
  *
  * Käyttö:
  *   GET /api?ds=193
@@ -33,7 +33,7 @@ export default {
 
     // ── Health check ────────────────────────────────────────────────────────
     if (url.pathname === "/health") {
-      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.2",
+      return json({ status: "ok", proxy: "ACI Fingrid Proxy", version: "1.3",
                     rajoitin: Boolean(env.READ_LIMIT), tahdistin: Boolean(env.TAHDISTIN), max_size: MAX_SIZE, max_window_days: 31 }, 200, cors);
     }
 
@@ -141,7 +141,7 @@ function defaultStart() {
 // ── Tahdistin ───────────────────────────────────────────────────────────────
 // Yksi instanssi (idFromName "fingrid-key") kaikille tämän avaimen kutsuille.
 // Varaa seuraavan vapaan aikaikkunan muistissa: rinnakkaiset pyynnöt saavat peräkkäiset vuorot.
-export const VALI_MS = 2000;
+export const VALI_MS = 6000; // Fingrid: 10 kutsua/min ja 10 000/vrk per avain (data.fingrid.fi/en/instructions)
 export const MAX_ODOTUS_MS = 20000;
 export class Tahdistin {
   constructor(state) { this.state = state; this.seuraava = 0; }

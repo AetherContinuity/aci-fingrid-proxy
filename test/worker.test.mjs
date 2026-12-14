@@ -43,7 +43,7 @@ test("Fingridin 429 välittyy Retry-After-otsakkeella", async () => {
 });
 test("health", async () => {
   const j = await (await worker.fetch(new Request("https://p/health"), env)).json();
-  assert.equal(j.version, "1.2"); assert.equal(j.rajoitin, false);
+  assert.equal(j.version, "1.3"); assert.equal(j.rajoitin, false);
 });
 
 test("Tahdistin: peräkkäiset vuorot ja täysi jono", async () => {
