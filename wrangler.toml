@@ -10,13 +10,13 @@ keep_vars = true
 [vars]
 ALLOWED_ORIGINS = "https://aethercontinuity.org,https://www.aethercontinuity.org,https://aethercontinuity.github.io"
 
-# IP-kohtainen raja (ACI-Geno tieto/PROXYKAYTANTO.md, sääntö 2). Väliaikainen poikkeus 120 / 60 s (käytäntö 30):
-# WEM tekee tähän proxyyn noin 31 kutsua sivulatausta kohti. Kiristetään, kun WEM lukee välimuistia.
+# IP-kohtainen raja (ACI-Geno tieto/PROXYKAYTANTO.md, sääntö 2): 30 / 60 s.
+# WEM lukee välimuistia (aci-wem-cache) 15.12.2026 alkaen; väliaikainen 120 / 60 s poistettu.
 [[ratelimits]]
 name = "READ_LIMIT"
 namespace_id = "2026121403"
   [ratelimits.simple]
-  limit = 120
+  limit = 30
   period = 60
 
 # Avainkohtainen tahdistin (ACI-Geno tieto/PROXYKAYTANTO.md, sääntö 5)
